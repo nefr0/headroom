@@ -23,7 +23,7 @@ import pytest
 
 from headroom.tokenizer import Tokenizer
 from headroom.tokenizers import get_tokenizer
-from headroom.transforms.content_router import _netcost_message_tokens
+from headroom.transforms.content_router import ContentRouter, _netcost_message_tokens
 
 
 @pytest.fixture
@@ -91,3 +91,39 @@ def test_plain_string_content_still_counted(tok: Tokenizer) -> None:
     message = {"role": "user", "content": "plain " * 20}
 
     assert _netcost_message_tokens(message, tok) == tok.count_text(message["content"])
+
+
+def test_router_never_tokenizes_an_image_payload() -> None:
+    """The router's own before/after totals must not run base64 through the encoder.
+
+    They used ``count_text(str(content))``. A Claude Code session with 90
+    screenshots carries ~45 MB of base64, which kept one core busy for over 30 s
+    per request.
+    """
+    longest = 0
+
+    class Spy:
+        def count_text(self, text: str) -> int:
+            nonlocal longest
+            longest = max(longest, len(text))
+            return len(text) // 4
+
+    payload_bytes = 600_000
+    messages = [
+        {"role": "user", "content": [_image_block(payload_bytes)]},
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "t1",
+                    "content": [_image_block(payload_bytes)],
+                }
+            ],
+        },
+    ]
+
+    result = ContentRouter().apply(messages, Tokenizer(Spy(), "claude-sonnet-4-6"))
+
+    assert longest < 10_000, f"tokenized a {longest:,}-char string"
+    assert result.tokens_before == result.tokens_after <= 4_000
