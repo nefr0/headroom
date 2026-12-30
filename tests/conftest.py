@@ -7,6 +7,8 @@ import os
 import sys
 
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
+# LiteLLM otherwise downloads its price table on import, so price tests fail whenever a price changes upstream.
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 import json
 import tempfile

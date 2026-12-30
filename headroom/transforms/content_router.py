@@ -5878,7 +5878,9 @@ class ContentRouter(Transform):
         # today's behavior.
         dedup_pointers_recoverable = bool(kwargs.get("cross_turn_dedup_recoverable", True))
 
-        tokens_before = sum(tokenizer.count_text(str(m.get("content", ""))) for m in messages)
+        # Block-aware on purpose: ``str(content)`` embeds base64 image payloads, and
+        # tokenizing tens of MB of them cost over 30 s of CPU per request.
+        tokens_before = sum(_netcost_message_tokens(m, tokenizer) for m in messages)
         context = kwargs.get("context", "")
         hook_biases: dict[int, float] = kwargs.get("biases") or {}
         # Per-message veto from a compression hook (``CompressionHooks.
@@ -6839,9 +6841,7 @@ class ContentRouter(Transform):
                 transformed_messages, frozen_message_count, transforms_applied, route_counts
             )
 
-        tokens_after = sum(
-            tokenizer.count_text(str(m.get("content", ""))) for m in transformed_messages
-        )
+        tokens_after = sum(_netcost_message_tokens(m, tokenizer) for m in transformed_messages)
 
         # Log routing summary
         parts = []
